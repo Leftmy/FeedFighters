@@ -1,106 +1,170 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { InfiniteData, useMutation, useQueryClient } from '@tanstack/react-query';
 import { postsApi } from '../api/posts';
 import { queryKeys } from './usePosts';
 import { StorageService } from '../services/storage';
-import { CreatePostPayload, UpdatePostPayload, CreateCommentPayload } from '../types';
+import { CreatePostPayload, Post, PostsResponse, UpdatePostPayload } from '../types';
+import { useAddComment } from './useAddComment';
 
-export function useMutatePost() {
+type PostsCache = InfiniteData<PostsResponse>;
+
+function updatePostPages(
+  data: PostsCache | undefined,
+  updater: (posts: Post[], pageIndex: number) => Post[],
+): PostsCache | undefined {
+  if (!data) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page, pageIndex) => ({
+      ...page,
+      posts: updater(page.posts, pageIndex),
+    })),
+  };
+}
+
+export function useCreatePost() {
   const queryClient = useQueryClient();
 
-  const deletePostMutation = useMutation({
+  return useMutation({
+    mutationFn: (payload: CreatePostPayload) => postsApi.createPost(payload),
+    onMutate: async (payload) => {
+      const listKey = queryKeys.posts.lists();
+      await queryClient.cancelQueries({ queryKey: listKey });
+      const previousLists = queryClient.getQueriesData<PostsCache>({ queryKey: listKey });
+      const optimisticPost: Post = {
+        id: -Date.now(),
+        title: payload.title,
+        body: payload.body,
+        tags: payload.tags,
+        reactions: 0,
+        userId: payload.userId,
+      };
+
+      StorageService.saveLocalPost(optimisticPost);
+      queryClient.setQueriesData<PostsCache>({ queryKey: listKey }, (data) =>
+        updatePostPages(data, (posts, pageIndex) =>
+          pageIndex === 0 ? [optimisticPost, ...posts] : posts,
+        ),
+      );
+
+      return { previousLists, optimisticPost };
+    },
+    onError: (_error, _payload, context) => {
+      if (!context) return;
+      StorageService.removeLocalPost(context.optimisticPost.id);
+      context.previousLists.forEach(([key, data]) => queryClient.setQueryData(key, data));
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.posts.lists() });
+    },
+  });
+}
+
+export function useEditPost() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: number; payload: UpdatePostPayload }) =>
+      postsApi.updatePost(id, payload),
+    onMutate: async ({ id, payload }) => {
+      const listKey = queryKeys.posts.lists();
+      await queryClient.cancelQueries({ queryKey: listKey });
+      const previousLists = queryClient.getQueriesData<PostsCache>({ queryKey: listKey });
+      const previousPost = previousLists
+        .flatMap(([, data]) => data?.pages.flatMap((page) => page.posts) || [])
+        .find((post) => post.id === id) || queryClient.getQueryData<Post>(queryKeys.posts.detail(id));
+      
+      const optimisticPost: Post = {
+        ...(previousPost || {
+          id,
+          title: '',
+          body: '',
+          tags: [],
+          reactions: 0,
+          userId: 1,
+        }),
+        ...payload,
+        id,
+      };
+      const previousUpdated = StorageService.getUpdatedPosts()[id];
+
+      StorageService.saveUpdatedPost(optimisticPost);
+      queryClient.setQueriesData<PostsCache>({ queryKey: listKey }, (data) =>
+        updatePostPages(data, (posts) =>
+          posts.map((post) => (post.id === id ? optimisticPost : post)),
+        ),
+      );
+      queryClient.setQueryData(queryKeys.posts.detail(id), optimisticPost);
+
+      return { previousLists, previousPost, previousUpdated };
+    },
+    onError: (_error, variables, context) => {
+      if (!context) return;
+      if (context.previousPost) {
+        StorageService.saveUpdatedPost(context.previousPost);
+      } else if (context.previousUpdated) {
+        StorageService.saveUpdatedPost({ id: variables.id, ...context.previousUpdated } as Post);
+      } else {
+        StorageService.removeUpdatedPost(variables.id);
+      }
+      context.previousLists.forEach(([key, data]) => queryClient.setQueryData(key, data));
+      queryClient.setQueryData(queryKeys.posts.detail(variables.id), context.previousPost);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.posts.lists() });
+    },
+  });
+}
+
+export function useDeletePost() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
     mutationFn: (postId: number) => postsApi.deletePost(postId),
     onMutate: async (postId) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.posts.all });
-      const previousData = queryClient.getQueriesData({ queryKey: queryKeys.posts.all });
+      const listKey = queryKeys.posts.lists();
+      await queryClient.cancelQueries({ queryKey: listKey });
+      const previousLists = queryClient.getQueriesData<PostsCache>({ queryKey: listKey });
+      const previousPost = previousLists
+        .flatMap(([, data]) => data?.pages.flatMap((page) => page.posts) || [])
+        .find((post) => post.id === postId);
 
       StorageService.addDeletedPostId(postId);
-      queryClient.invalidateQueries({ queryKey: queryKeys.posts.all });
+      queryClient.setQueriesData<PostsCache>({ queryKey: listKey }, (data) =>
+        updatePostPages(data, (posts) => posts.filter((post) => post.id !== postId)),
+      );
+      queryClient.removeQueries({ queryKey: queryKeys.posts.detail(postId) });
 
-      return { previousData };
+      return { previousLists, previousPost };
     },
-    onError: (_err, _variables, context) => {
-      context?.previousData.forEach(([key, data]) => {
-        queryClient.setQueryData(key, data);
-      });
+    onError: (_error, postId, context) => {
+      if (!context) return;
+      StorageService.removeDeletedPostId(postId);
+      context.previousLists.forEach(([key, data]) => queryClient.setQueryData(key, data));
+      if (context.previousPost) {
+        queryClient.setQueryData(queryKeys.posts.detail(postId), context.previousPost);
+      }
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.posts.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.posts.lists() });
     },
   });
+}
 
-  const savePostMutation = useMutation({
-    mutationFn: async ({ id, payload }: { id?: number; payload: CreatePostPayload | UpdatePostPayload }) => {
-      if (id) {
-        return postsApi.updatePost(id, payload);
-      }
-      return postsApi.createPost(payload as CreatePostPayload);
-    },
-    onMutate: async ({ id, payload }) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.posts.all });
-      const previousData = queryClient.getQueriesData({ queryKey: queryKeys.posts.all });
-
-      const optimisticPost = {
-        id: id || Date.now(),
-        reactions: 0,
-        tags: payload.tags || [],
-        title: payload.title || '',
-        body: payload.body || '',
-        userId: (payload as CreatePostPayload).userId || 1,
-      };
-
-      if (id) {
-        StorageService.saveUpdatedPost(optimisticPost);
-      } else {
-        StorageService.saveLocalPost(optimisticPost);
-      }
-
-      queryClient.invalidateQueries({ queryKey: queryKeys.posts.all });
-      return { previousData };
-    },
-    onError: (_err, _variables, context) => {
-      context?.previousData.forEach(([key, data]) => {
-        queryClient.setQueryData(key, data);
-      });
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.posts.all });
-    },
-  });
-
-  const createCommentMutation = useMutation({
-    mutationFn: (payload: CreateCommentPayload) => postsApi.createComment(payload),
-    onMutate: async (newComment) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.comments.byPost(newComment.postId) });
-      const previousComments = queryClient.getQueryData(queryKeys.comments.byPost(newComment.postId));
-
-      const optimisticComment = {
-        id: Date.now(),
-        body: newComment.body,
-        postId: newComment.postId,
-        user: { id: newComment.userId, username: 'You' },
-        likes: 0,
-      };
-
-      queryClient.setQueryData(queryKeys.comments.byPost(newComment.postId), (old: any) => ({
-        ...old,
-        comments: [optimisticComment, ...(old?.comments || [])],
-      }));
-
-      return { previousComments };
-    },
-    onError: (_err, newComment, context) => {
-      if (context?.previousComments) {
-        queryClient.setQueryData(queryKeys.comments.byPost(newComment.postId), context.previousComments);
-      }
-    },
-    onSettled: (_data, _err, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.comments.byPost(variables.postId) });
-    },
-  });
+export function useMutatePost() {
+  const createPost = useCreatePost();
+  const editPost = useEditPost();
+  const deletePost = useDeletePost();
+  const addComment = useAddComment();
 
   return {
-    deletePost: deletePostMutation.mutate,
-    savePost: savePostMutation.mutate,
-    createComment: createCommentMutation.mutate,
+    deletePost: deletePost.mutate,
+    savePost: (variables: { id?: number; payload: CreatePostPayload | UpdatePostPayload }) => {
+      if (variables.id !== undefined) {
+        editPost.mutate({ id: variables.id, payload: variables.payload });
+      } else {
+        createPost.mutate(variables.payload as CreatePostPayload);
+      }
+    },
+    createComment: addComment.mutate,
   };
 }

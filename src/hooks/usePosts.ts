@@ -26,9 +26,9 @@ export function useInfinitePosts(searchQuery: string = '') {
     },
     select: (data) => ({
       ...data,
-      pages: data.pages.map((page) => ({
+      pages: data.pages.map((page, index) => ({
         ...page,
-        posts: mergePostsWithLocalState(page.posts),
+        posts: mergePostsWithLocalState(page.posts, index === 0, searchQuery),
       })),
     }),
     staleTime: 1000 * 60 * 2,
