@@ -7,15 +7,20 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useHeaderHeight } from '@react-navigation/elements';
 import { usePostDetail } from '../hooks/usePostDetail';
-import { useMutatePost } from '@/hooks/useMutatePost';
+import { useMutatePost } from '../hooks/useMutatePost';
 import { PostDetailScreenProps } from '../navigation/types';
 
 export function PostDetailScreen({ route }: PostDetailScreenProps) {
   const { postId } = route.params;
   const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const [commentText, setCommentText] = useState('');
 
   const {
@@ -35,6 +40,7 @@ export function PostDetailScreen({ route }: PostDetailScreenProps) {
       userId: 1,
     });
     setCommentText('');
+    Keyboard.dismiss();
   };
 
   if (isPostLoading && !post) {
@@ -59,59 +65,70 @@ export function PostDetailScreen({ route }: PostDetailScreenProps) {
       : post.reactions?.likes || 0;
 
   return (
-    <View style={[styles.container, { paddingBottom: insets.bottom }]}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.card}>
-          <Text style={styles.author}>Автор #{post.userId}</Text>
-          <Text style={styles.title}>{post.title}</Text>
-          <Text style={styles.body}>{post.body}</Text>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
+    >
+      <View style={styles.innerContainer}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          <View style={styles.card}>
+            <Text style={styles.author}>Автор #{post.userId}</Text>
+            <Text style={styles.title}>{post.title}</Text>
+            <Text style={styles.body}>{post.body}</Text>
 
-          <View style={styles.metaRow}>
-            <View style={styles.tagsContainer}>
-              {post.tags?.map((tag) => (
-                <View key={tag} style={styles.tagBadge}>
-                  <Text style={styles.tagText}>#{tag}</Text>
-                </View>
-              ))}
+            <View style={styles.metaRow}>
+              <View style={styles.tagsContainer}>
+                {post.tags?.map((tag) => (
+                  <View key={tag} style={styles.tagBadge}>
+                    <Text style={styles.tagText}>#{tag}</Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={styles.reactions}>❤️ {likesCount}</Text>
             </View>
-            <Text style={styles.reactions}>❤️ {likesCount}</Text>
           </View>
+
+          <Text style={styles.sectionTitle}>Comments: ({comments.length})</Text>
+
+          {isCommentsLoading && comments.length === 0 ? (
+            <ActivityIndicator color="#2563EB" style={styles.loader} />
+          ) : (
+            comments.map((item) => (
+              <View key={item.id} style={styles.commentCard}>
+                <Text style={styles.commentUser}>
+                  {item.user.fullName || item.user.username}
+                </Text>
+                <Text style={styles.commentBody}>{item.body}</Text>
+              </View>
+            ))
+          )}
+        </ScrollView>
+
+        <View style={[styles.inputContainer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <TextInput
+            style={styles.commentInput}
+            value={commentText}
+            onChangeText={setCommentText}
+            placeholder="Type comment..."
+            placeholderTextColor="#94A3B8"
+          />
+          <Pressable style={styles.sendBtn} onPress={handleAddComment}>
+            <Text style={styles.sendBtnText}>Send</Text>
+          </Pressable>
         </View>
-
-        <Text style={styles.sectionTitle}>Comments: ({comments.length})</Text>
-
-        {isCommentsLoading && comments.length === 0 ? (
-          <ActivityIndicator color="#2563EB" style={styles.loader} />
-        ) : (
-          comments.map((item) => (
-            <View key={item.id} style={styles.commentCard}>
-              <Text style={styles.commentUser}>
-                {item.user.fullName || item.user.username}
-              </Text>
-              <Text style={styles.commentBody}>{item.body}</Text>
-            </View>
-          ))
-        )}
-      </ScrollView>
-
-      <View style={styles.inputContainer}>
-        <TextInput
-          style={styles.commentInput}
-          value={commentText}
-          onChangeText={setCommentText}
-          placeholder="Type comment..."
-          placeholderTextColor="#94A3B8"
-        />
-        <Pressable style={styles.sendBtn} onPress={handleAddComment}>
-          <Text style={styles.sendBtnText}>Send</Text>
-        </Pressable>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
+  innerContainer: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   errorText: { fontSize: 16, color: '#EF4444' },
   scrollContent: { padding: 16 },
@@ -158,6 +175,7 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     borderRadius: 8,
     paddingHorizontal: 12,
+    paddingVertical: 10,
     fontSize: 14,
     color: '#0F172A',
   },

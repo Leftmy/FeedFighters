@@ -15,7 +15,8 @@
       "bundleIdentifier": "com.socialfeed.app"
     },
     "android": {
-      "package": "com.socialfeed.app"
+      "package": "com.socialfeed.app",
+      "softwareKeyboardLayoutMode": "resize"
     },
     "extra": {
       "eas": {
