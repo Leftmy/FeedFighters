@@ -1,15 +1,21 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { postsApi } from '../api/posts';
 import { queryKeys } from './usePosts';
 import { Post, PostsResponse } from '../types';
+import { ReconciliationService } from '../services/reconciliation';
+import { StorageService } from '../services/storage';
+import { useComments } from './useComments';
 
 export function usePostDetail(postId: number) {
   const queryClient = useQueryClient();
 
   const postQuery = useQuery({
     queryKey: queryKeys.posts.detail(postId),
-    queryFn: () => postsApi.getPostById(postId),
-    placeholderData: () => {
+    queryFn: () => ReconciliationService.getReconciledPostById(postId),
+    initialData: () => {
+      const localPosts = StorageService.getLocalPosts();
+      const localFound = localPosts.find((p) => p.id === postId);
+      if (localFound) return localFound;
+
       const cachedLists = queryClient.getQueriesData<{ pages: PostsResponse[] }>({
         queryKey: queryKeys.posts.lists(),
       });
@@ -18,7 +24,10 @@ export function usePostDetail(postId: number) {
         if (!listData?.pages) continue;
         for (const page of listData.pages) {
           const found = page.posts.find((p: Post) => p.id === postId);
-          if (found) return found;
+          if (found) {
+            const updated = StorageService.getUpdatedPosts()[postId];
+            return updated ? { ...found, ...updated } : found;
+          }
         }
       }
       return undefined;
@@ -27,18 +36,13 @@ export function usePostDetail(postId: number) {
     gcTime: 1000 * 60 * 15,
   });
 
-  const commentsQuery = useQuery({
-    queryKey: queryKeys.comments.byPost(postId),
-    queryFn: () => postsApi.getCommentsByPostId(postId),
-    staleTime: 0,
-    gcTime: 1000 * 60 * 5,
-  });
+  const commentsQuery = useComments(postId);
 
   return {
     post: postQuery.data,
     isPostLoading: postQuery.isLoading,
     postError: postQuery.error,
-    comments: commentsQuery.data?.comments || [],
+    comments: commentsQuery.data || [],
     isCommentsLoading: commentsQuery.isLoading,
     refetchComments: commentsQuery.refetch,
   };

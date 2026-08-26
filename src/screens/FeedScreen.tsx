@@ -12,7 +12,7 @@ import { FlashList } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useInfinitePosts } from '../hooks/usePosts';
-import { useMutatePost } from '../hooks/useMutatePost';
+import { useMutatePost } from '@/hooks/useMutatePost';
 import { StorageService } from '../services/storage';
 import { PostCard } from '../components/PostCard';
 import { PostFormBottomSheet } from '../components/PostFormBottomSheet';

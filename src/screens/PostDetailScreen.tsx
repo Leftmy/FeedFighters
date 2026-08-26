@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePostDetail } from '../hooks/usePostDetail';
-import { useMutatePost } from '../hooks/useMutatePost';
+import { useMutatePost } from '@/hooks/useMutatePost';
 import { PostDetailScreenProps } from '../navigation/types';
 
 export function PostDetailScreen({ route }: PostDetailScreenProps) {
