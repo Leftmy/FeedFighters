@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "SocialFeed",
+    "slug": "social-feed",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.socialfeed.app"
+    },
+    "android": {
+      "package": "com.socialfeed.app"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "6ee100c7-f414-4301-8eac-e5560717df79"
+      }
+    },
+    "owner": "leftmys-team",
+    "plugins": [
+      "expo-status-bar"
+    ]
+  }
+}
