@@ -97,12 +97,12 @@ export function FeedScreen({ navigation }: FeedScreenProps) {
           style={styles.searchInput}
           value={search}
           onChangeText={setSearch}
-          placeholder="Пошук постів за заголовком..."
+          placeholder="Search post by title..."
           placeholderTextColor="#94A3B8"
           clearButtonMode="while-editing"
         />
         <Pressable style={styles.addBtn} onPress={handleCreate}>
-          <Text style={styles.addBtnText}>+ Новий</Text>
+          <Text style={styles.addBtnText}>+ Add</Text>
         </Pressable>
       </View>
 
